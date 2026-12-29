@@ -760,7 +760,7 @@ main {
   cursor: not-allowed;
 }
 
-/* ---------- Instrument panel (chart) — the signature element ---------- */
+/* ---------- Flavor map ---------- */
 
 .instrument-panel {
   background: var(--neo-white);

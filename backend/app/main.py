@@ -23,10 +23,8 @@ from app.validation import GenerationFailedError, generate_validated_drink
 
 app = FastAPI(title="Palette API")
 
-# For a hackathon with no auth and no user-sensitive data, we can safely
-# open CORS to all origins. Set ALLOW_ALL_CORS=true on Render to avoid
-# having to manually update FRONTEND_ORIGIN every time Vercel changes
-# your preview URL.
+# The API has no logins or private data, so any site may call it. ALLOW_ALL_CORS=true
+# saves updating FRONTEND_ORIGIN whenever Vercel makes a new preview URL.
 _allow_all = os.environ.get("ALLOW_ALL_CORS", "").lower() in ("true", "1", "yes")
 
 if _allow_all:

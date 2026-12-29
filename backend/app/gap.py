@@ -16,14 +16,11 @@ from app.models import MenuItem
 GRID_STEP = 0.5
 AXIS_MIN = 0.0
 AXIS_MAX = 10.0
-# Search is restricted to the interior of the axis range. Without this, an
-# unweighted farthest-point search trivially picks the board corners (0 or 10)
-# since corners are far from any cluster by construction — a real but useless
-# "gap" no café would actually want. Clamping to the interior keeps the
-# computed target inside the plausible flavor range.
+# Corners are always the farthest points, and no café wants a drink there, so the
+# search stays inside this range.
 SEARCH_MIN = 1.0
 SEARCH_MAX = 9.0
-TARGET_WINDOW = 1.5  # +/- range around the computed target the LLM should land in
+TARGET_WINDOW = 1.5  # +/- range around the target that the drink should land in
 
 
 class GapTarget:

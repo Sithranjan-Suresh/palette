@@ -4,7 +4,7 @@ from app.gap import GapTarget
 from app.models import GeneratedDrink, GenerationRequest, MenuItem
 
 FLAVOR_MODEL_DESCRIPTION = """
-Flavor-space model — every drink is a point in 5 dimensions, each scored 0-10:
+Every drink is a point in a 5-axis flavor space:
 - sweetness: 0 = no sweetness, 10 = dessert-level sweet
 - acidity: 0 = flat/no tartness, 10 = sharply tart/acidic
 - body: 0 = thin/watery mouthfeel, 10 = thick/heavy/creamy mouthfeel
@@ -23,7 +23,10 @@ Return strictly a JSON object with this exact shape, no markdown fences, no comm
   "estimated_cost": number
 }
 
-Ratio amounts MUST use real, physical bar/kitchen units a barista can act on immediately —
+Write the name, steps and tasting note in plain, short sentences with everyday words.
+Use commas and periods, never dashes.
+
+Ratio amounts MUST use real bar or kitchen units a barista can measure:
 fluid ounces (oz), milliliters (ml), pumps, teaspoons (tsp), tablespoons (tbsp), shots, dashes,
 or whole counts (e.g. "1 wedge"). NEVER use vague non-physical units like "units", "parts",
 "portions", or unitless numbers. Example of a GOOD amount: "1.5 oz", "2 pumps", "1/4 tsp".
@@ -77,7 +80,7 @@ def build_generate_prompt(
             "\nThis is a TWEAK request, not a fresh invention. "
             f"Previous drink: {req.previous_drink.model_dump_json(include=RECIPE_FIELDS)}\n"
             f"Requested tweak: \"{req.tweak}\"\n"
-            "Adjust the previous drink consistently with this tweak — keep the same "
+            "Adjust the previous drink consistently with this tweak. Keep the same "
             "general identity/name theme where reasonable, shift the flavor coordinates "
             "and recipe to reflect the tweak, do not invent an unrelated drink. "
             "Do not write the tweak into the name (no '(Less Sweet)')."
@@ -108,14 +111,13 @@ def build_menu_refresh_prompt(
     gap_target: GapTarget,
     batch_so_far: list[GeneratedDrink],
 ) -> tuple[str, str]:
-    """Same contract as a single generate call, but for one item in a coordinated
-    batch: the model is told about every drink already invented earlier in this
-    same refresh so it doesn't propose a near-duplicate."""
+    """Like build_generate_prompt, for one drink in a menu refresh. `batch_so_far`
+    lists drinks this one must differ from."""
     system_prompt = (
         "You are Palette's flavor-space engine for an independent cafe, currently "
-        "proposing a coordinated batch of new drinks to refresh the menu — one drink "
-        "at a time, each filling a different deterministically-computed gap, together "
-        "spreading across the open flavor space rather than clustering."
+        "proposing a coordinated batch of new drinks to refresh the menu, one drink "
+        "at a time. Each drink fills a different computed gap, so the batch spreads "
+        "across the flavor space."
         + FLAVOR_MODEL_DESCRIPTION
         + JSON_SCHEMA_DESCRIPTION
     )
@@ -147,7 +149,7 @@ def build_menu_refresh_prompt(
             f"set must share AT MOST ONE ingredient with any single already-proposed set above "
             f"({used_ingredient_sets}). Two drinks built from essentially the same base "
             "(e.g. both 'espresso + oat milk + brown sugar syrup', or both 'lemon + lemonade') are "
-            "NOT acceptable even if their names and flavor numbers differ — pick a different "
+            "NOT acceptable even if their names and flavor numbers differ. Pick a different "
             "available ingredient as the new drink's primary driver instead. If the available "
             "ingredient list is too short to avoid all overlap, minimize the overlap as much as possible "
             "and change the preparation method (e.g. steeped vs. shaken vs. layered) so the drinks are "
@@ -170,9 +172,7 @@ def build_menu_refresh_prompt(
 
 
 def build_correction_prompt(user_prompt: str, issues: list[str]) -> str:
-    """General retry prompt: lists every concrete, programmatically-detected
-    problem with the previous response (bad JSON, bad units, or a violated
-    out-of-stock/must-use constraint) and asks for a corrected response."""
+    """The original prompt plus the exact problems found in the last reply."""
     issue_lines = "\n".join(f"- {issue}" for issue in issues)
     return (
         user_prompt
