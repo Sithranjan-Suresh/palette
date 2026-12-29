@@ -32,7 +32,7 @@ Example of a BAD amount to avoid: "1.5 units".
 
 
 def _serialize_menu(menu: list[MenuItem]) -> str:
-    return json.dumps([m.model_dump() for m in menu], indent=2)
+    return json.dumps([m.model_dump() for m in menu])
 
 
 def build_generate_prompt(
@@ -53,7 +53,7 @@ def build_generate_prompt(
 
     user_lines = [
         f"Existing baseline menu (for gap analysis):\n{_serialize_menu(baseline_menu)}",
-        f"\nAvailable ingredients: {available}",
+        f"\nAvailable ingredients (use ONLY these, plus water and ice): {available}",
         f"Out of stock / must NOT use: {', '.join(req.out_of_stock) or 'none'}",
         f"Must use (use at least one of these): {', '.join(req.must_use) or 'none'}",
         f"Style constraint: {req.style_constraint or 'none'}",
@@ -114,7 +114,7 @@ def build_menu_refresh_prompt(
     gap_dict = gap_target.as_dict()
     user_lines = [
         f"Existing baseline menu:\n{_serialize_menu(baseline_menu)}",
-        f"\nAvailable ingredients: {available}",
+        f"\nAvailable ingredients (use ONLY these, plus water and ice): {available}",
         f"Out of stock / must NOT use: {', '.join(req.out_of_stock) or 'none'}",
         f"Must use (use at least one of these): {', '.join(req.must_use) or 'none'}",
         f"Style constraint: {req.style_constraint or 'none'}",
@@ -125,8 +125,7 @@ def build_menu_refresh_prompt(
             [
                 {"name": d.name, "flavor": d.flavor.model_dump(), "ingredients": [r.ingredient for r in d.ratios]}
                 for d in batch_so_far
-            ],
-            indent=2,
+            ]
         )
         used_ingredient_sets = "; ".join(
             f"{d.name} = {{{', '.join(r.ingredient for r in d.ratios)}}}" for d in batch_so_far

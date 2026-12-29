@@ -14,6 +14,7 @@ itself across the open space instead of clustering on the single best gap.
 """
 
 import math
+import re
 
 from app.models import MenuItem
 
@@ -52,19 +53,20 @@ class GapTarget:
         }
 
 
+def wanted_temperature(style_constraint: str | None) -> str | None:
+    """"iced", "hot" or None. Whole words only, so "extra shot" isn't "hot"."""
+    words = set(re.findall(r"[a-z]+", (style_constraint or "").lower()))
+    iced, hot = bool(words & {"iced", "cold"}), "hot" in words
+    if iced == hot:  # neither, or "mix of hot and iced"
+        return None
+    return "iced" if iced else "hot"
+
+
 def _filter_by_temperature(menu: list[MenuItem], style_constraint: str | None) -> list[MenuItem]:
-    if not style_constraint:
+    wanted = wanted_temperature(style_constraint)
+    if wanted is None:
         return menu
-    text = style_constraint.lower()
-    wants_iced = "iced" in text or "cold" in text
-    wants_hot = "hot" in text and not wants_iced
-    if wants_iced:
-        filtered = [m for m in menu if m.flavor.temperature == "iced"]
-    elif wants_hot:
-        filtered = [m for m in menu if m.flavor.temperature == "hot"]
-    else:
-        filtered = menu
-    return filtered or menu
+    return [m for m in menu if m.flavor.temperature == wanted] or menu
 
 
 def _farthest_point(points: list[tuple[float, float]]) -> tuple[tuple[float, float], float]:

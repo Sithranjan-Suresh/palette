@@ -1,6 +1,10 @@
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
+
+# Limits keep one request from sending an enormous prompt to the paid model API.
+ShortText = Annotated[str, StringConstraints(max_length=120)]
+ShortList = Annotated[list[ShortText], Field(max_length=50)]
 
 
 class FlavorPoint(BaseModel):
@@ -25,8 +29,8 @@ class RatioEntry(BaseModel):
 class GeneratedDrink(BaseModel):
     name: str
     flavor: FlavorPoint
-    ratios: list[RatioEntry]
-    steps: list[str]
+    ratios: list[RatioEntry] = Field(min_length=1)
+    steps: list[str] = Field(min_length=1)
     tasting_note: str
     estimated_cost: float
     # Everything below is set server-side after generation, never by the LLM.
@@ -43,21 +47,21 @@ class GeneratedDrink(BaseModel):
 
 
 class AvailableIngredient(BaseModel):
-    name: str
-    cost_per_unit: Optional[float] = None
+    name: ShortText
+    cost_per_unit: Optional[float] = Field(default=None, ge=0)
 
 
 class GenerationRequest(BaseModel):
-    available_ingredients: list[AvailableIngredient]
-    out_of_stock: list[str] = Field(default_factory=list)
-    must_use: list[str] = Field(default_factory=list)
-    style_constraint: Optional[str] = None
-    tweak: Optional[str] = None
+    available_ingredients: list[AvailableIngredient] = Field(max_length=50)
+    out_of_stock: ShortList = Field(default_factory=list)
+    must_use: ShortList = Field(default_factory=list)
+    style_constraint: Optional[ShortText] = None
+    tweak: Optional[ShortText] = None
     previous_drink: Optional[GeneratedDrink] = None
     # Drinks the user has kept from earlier in this session — folded into the
     # baseline menu for gap computation and prompt context, so the menu the
     # system reasons about actually grows instead of resetting every call.
-    extra_menu: list[MenuItem] = Field(default_factory=list)
+    extra_menu: list[MenuItem] = Field(default_factory=list, max_length=100)
 
 
 class GenerateResponse(BaseModel):
@@ -70,12 +74,12 @@ class GenerateErrorResponse(BaseModel):
 
 
 class MenuRefreshRequest(BaseModel):
-    available_ingredients: list[AvailableIngredient]
-    out_of_stock: list[str] = Field(default_factory=list)
-    must_use: list[str] = Field(default_factory=list)
-    style_constraint: Optional[str] = None
+    available_ingredients: list[AvailableIngredient] = Field(max_length=50)
+    out_of_stock: ShortList = Field(default_factory=list)
+    must_use: ShortList = Field(default_factory=list)
+    style_constraint: Optional[ShortText] = None
     count: int = Field(default=4, ge=2, le=6)
-    extra_menu: list[MenuItem] = Field(default_factory=list)
+    extra_menu: list[MenuItem] = Field(default_factory=list, max_length=100)
 
 
 class GapTargetOut(BaseModel):

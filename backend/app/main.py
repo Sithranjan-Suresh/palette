@@ -6,18 +6,19 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from pydantic import BaseModel
 
 from app.baseline_menu import BASELINE_MENU
+from app.batch import find_repeats, too_similar
 from app.costing import apply_computed_cost
 from app.gap import compute_gap_target, compute_multi_gap_targets
-from app.models import GenerationRequest, MenuItem, MenuRefreshRequest
+from app.models import GeneratedDrink, GenerationRequest, MenuItem, MenuRefreshRequest
 from app.prompting import build_generate_prompt, build_menu_refresh_prompt
-from app.groq_client import PaletteRateLimitError
+from app.groq_client import MODEL_NAME, PaletteConfigError, PaletteRateLimitError
 from app.validation import GenerationFailedError, generate_validated_drink
 
 app = FastAPI(title="Palette API")
@@ -49,7 +50,38 @@ app.add_middleware(
 
 @app.get("/")
 def root():
-    return {"status": "ok", "service": "palette-api"}
+    return {"status": "ok", "service": "palette-api", "model": MODEL_NAME}
+
+
+@app.exception_handler(PaletteRateLimitError)
+def rate_limited(_request: Request, _exc: PaletteRateLimitError):
+    return JSONResponse(
+        status_code=429,
+        content={
+            "error": "rate_limit",
+            "detail": "The AI service's free limit was reached. Wait a minute and try again. "
+            "If it keeps happening, the daily limit is used up.",
+        },
+    )
+
+
+@app.exception_handler(GenerationFailedError)
+def generation_failed(_request: Request, _exc: GenerationFailedError):
+    return JSONResponse(
+        status_code=502,
+        content={
+            "error": "generation_failed",
+            "detail": "Couldn't make a drink right now. Please try again.",
+        },
+    )
+
+
+@app.exception_handler(PaletteConfigError)
+def not_configured(_request: Request, _exc: PaletteConfigError):
+    return JSONResponse(
+        status_code=503,
+        content={"error": "not_configured", "detail": "The server is missing its AI key."},
+    )
 
 
 @app.get("/api/baseline-menu")
@@ -75,26 +107,16 @@ def generate(req: GenerationRequest):
     combined_menu = BASELINE_MENU + req.extra_menu
     target = compute_gap_target(combined_menu, req.style_constraint)
     system_prompt, user_prompt = build_generate_prompt(req, combined_menu, target)
-    try:
-        drink = generate_validated_drink(
-            system_prompt, user_prompt, req.out_of_stock, req.must_use
-        )
-    except PaletteRateLimitError:
-        return JSONResponse(
-            status_code=429,
-            content={
-                "error": "rate_limit",
-                "detail": "Groq daily token limit reached. Resets at midnight UTC — try again then, or upgrade at console.groq.com.",
-            },
-        )
-    except GenerationFailedError:
-        return JSONResponse(
-            status_code=502,
-            content={
-                "error": "generation_failed",
-                "detail": "Couldn't generate a drink right now — please try again.",
-            },
-        )
+    is_tweak = bool(req.tweak and req.previous_drink)
+    drink = generate_validated_drink(
+        system_prompt,
+        user_prompt,
+        req.out_of_stock,
+        req.must_use,
+        available=[i.name for i in req.available_ingredients],
+        target=None if is_tweak else target,
+        style_constraint=req.style_constraint,
+    )
     apply_computed_cost(drink, req.available_ingredients)
     return {"drink": drink, "gap_target": target.as_dict()}
 
@@ -116,46 +138,49 @@ async def menu_refresh(req: MenuRefreshRequest):
 
     loop = asyncio.get_running_loop()
 
-    def generate_one(target):
-        # batch_so_far diversity prompt is skipped in parallel mode — each target
-        # already spreads spatially via greedy farthest-point search
+    def generate_one(target, batch_so_far: list[GeneratedDrink]):
+        """The drink, or the error that stopped it, so one failure can't sink the batch."""
         system_prompt, user_prompt = build_menu_refresh_prompt(
-            generation_req, combined_menu, target, []
+            generation_req, combined_menu, target, batch_so_far
         )
         try:
-            drink = generate_validated_drink(
-                system_prompt, user_prompt, req.out_of_stock, req.must_use
+            return generate_validated_drink(
+                system_prompt,
+                user_prompt,
+                req.out_of_stock,
+                req.must_use,
+                available=[i.name for i in req.available_ingredients],
+                target=target,
+                style_constraint=req.style_constraint,
             )
-            apply_computed_cost(drink, req.available_ingredients)
-            return {"drink": drink, "gap_target": target.as_dict()}
-        except PaletteRateLimitError:
-            return "rate_limit"
-        except GenerationFailedError:
-            return None
+        except (PaletteRateLimitError, GenerationFailedError) as exc:
+            return exc
 
     results = await asyncio.gather(
-        *[loop.run_in_executor(_executor, generate_one, t) for t in targets]
+        *[loop.run_in_executor(_executor, generate_one, t, []) for t in targets]
     )
+    pairs = [(r, t) for r, t in zip(results, targets) if isinstance(r, GeneratedDrink)]
+    if not pairs:
+        limited = next((r for r in results if isinstance(r, PaletteRateLimitError)), None)
+        raise limited or GenerationFailedError("Every drink in the batch failed.")
 
-    if any(r == "rate_limit" for r in results):
-        return JSONResponse(
-            status_code=429,
-            content={
-                "error": "rate_limit",
-                "detail": "Groq daily token limit reached. Resets at midnight UTC — try again then, or upgrade at console.groq.com.",
-            },
-        )
+    # Drinks were made in parallel, so replace any repeats now, one at a time.
+    for i in find_repeats([drink for drink, _ in pairs]):
+        old, target = pairs[i]
+        others = [drink for j, (drink, _) in enumerate(pairs) if j != i]
+        new = await loop.run_in_executor(_executor, generate_one, target, others)
+        if isinstance(new, PaletteRateLimitError):
+            break
+        if (
+            isinstance(new, GeneratedDrink)
+            and len(new.constraint_warnings) <= len(old.constraint_warnings)
+            and not any(too_similar(new, other) for other in others)
+        ):
+            pairs[i] = (new, target)
 
-    items = [r for r in results if r is not None]
-    failed_count = len(results) - len(items)
-
-    if not items:
-        return JSONResponse(
-            status_code=502,
-            content={
-                "error": "generation_failed",
-                "detail": "Couldn't refresh the menu right now — please try again.",
-            },
-        )
-
-    return {"items": items, "failed_count": failed_count}
+    for drink, _ in pairs:
+        apply_computed_cost(drink, req.available_ingredients)
+    return {
+        "items": [{"drink": drink, "gap_target": t.as_dict()} for drink, t in pairs],
+        "failed_count": len(results) - len(pairs),
+    }
