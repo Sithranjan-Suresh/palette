@@ -19,17 +19,40 @@ import re
 
 from app.ingredient_prices import REFERENCE_PRICES
 from app.models import AvailableIngredient, GeneratedDrink
-
-FREE_INGREDIENTS = {"water", "ice"}
+from app.text import FREE_INGREDIENTS, core, same_ingredient
 
 # Fraction alternative MUST come first: regex alternation takes the first
 # branch that matches at all (not the longest overall match), so against
 # "1/4 tsp" a decimal-first pattern would match just "1" and silently drop
 # the "/4", undercounting the quantity.
 _QUANTITY_RE = re.compile(r"^\s*([0-9]+\s*/\s*[0-9]+|[0-9]+(?:\.[0-9]+)?)")
+_MIXED_NUMBER_RE = re.compile(r"^\s*([0-9]+)\s+([0-9]+\s*/\s*[0-9]+)")
+_ML_RE = re.compile(r"^[\s0-9./]+(ml|milliliters?)\b", re.IGNORECASE)
+_CUP_RE = re.compile(r"^[\s0-9./]+cups?\b", re.IGNORECASE)
+ML_PER_OZ = 29.5735
+OZ_PER_CUP = 8
+_UNICODE_FRACTIONS = {"½": " 1/2", "¼": " 1/4", "¾": " 3/4", "⅓": " 1/3", "⅔": " 2/3"}
 
 
 def _parse_quantity(amount: str) -> float | None:
+    """Leading quantity of an amount. Millilitres become ounces, because liquid
+    prices are per ounce: "120 ml" of milk is about 4 units, not 120. Cups likewise."""
+    for symbol, fraction in _UNICODE_FRACTIONS.items():
+        amount = amount.replace(symbol, fraction)
+    mixed = _MIXED_NUMBER_RE.match(amount)
+    if mixed:
+        fraction = _parse_number(mixed.group(2))
+        quantity = None if fraction is None else int(mixed.group(1)) + fraction
+    else:
+        quantity = _parse_number(amount)
+    if quantity is not None and _ML_RE.match(amount):
+        quantity /= ML_PER_OZ
+    elif quantity is not None and _CUP_RE.match(amount):
+        quantity *= OZ_PER_CUP
+    return quantity
+
+
+def _parse_number(amount: str) -> float | None:
     match = _QUANTITY_RE.match(amount)
     if not match:
         return None
@@ -46,45 +69,37 @@ def _parse_quantity(amount: str) -> float | None:
         return None
 
 
-def _find_user_price(ingredient_name: str, available: list[AvailableIngredient]) -> float | None:
-    name = ingredient_name.strip().lower()
-    for item in available:
-        item_name = item.name.strip().lower()
-        if item.cost_per_unit is not None and (
-            item_name == name or item_name in name or name in item_name
-        ):
-            return item.cost_per_unit
-    return None
-
-
-def _find_reference_price(ingredient_name: str) -> float | None:
-    name = ingredient_name.strip().lower()
-    if name in REFERENCE_PRICES:
-        return REFERENCE_PRICES[name]
-    for ref_name, price in REFERENCE_PRICES.items():
-        if ref_name in name or name in ref_name:
+def _best_price(ingredient_name: str, prices: list[tuple[str, float]]) -> float | None:
+    """Price of the matching name: an exact match first, then the most specific."""
+    name = core(ingredient_name)
+    best: tuple[int, float] | None = None
+    for candidate, price in prices:
+        other = core(candidate)
+        if other == name:
             return price
-    return None
+        if other and same_ingredient(name, other) and (best is None or len(other) > best[0]):
+            best = (len(other), price)
+    return best[1] if best else None
 
 
 def apply_computed_cost(drink: GeneratedDrink, available: list[AvailableIngredient]) -> None:
     """Mutates drink.estimated_cost / drink.cost_source / drink.priced_with_reference_data
     in place when every ratio ingredient is priceable (user price or reference fallback)."""
     total = 0.0
+    user_prices = [(i.name, i.cost_per_unit) for i in available if i.cost_per_unit is not None]
     used_reference = False
 
     for ratio in drink.ratios:
-        name = ratio.ingredient.strip().lower()
-        if name in FREE_INGREDIENTS:
+        if core(ratio.ingredient) in FREE_INGREDIENTS:
             continue
 
         quantity = _parse_quantity(ratio.amount)
         if quantity is None:
             return  # can't fully price this recipe — leave the LLM's estimate as-is
 
-        price = _find_user_price(ratio.ingredient, available)
+        price = _best_price(ratio.ingredient, user_prices)
         if price is None:
-            price = _find_reference_price(ratio.ingredient)
+            price = _best_price(ratio.ingredient, list(REFERENCE_PRICES.items()))
             if price is not None:
                 used_reference = True
 
