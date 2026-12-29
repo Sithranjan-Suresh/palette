@@ -1,19 +1,11 @@
-"""Generation validation and closed-loop self-correction.
+"""Checks every recipe the model writes, in plain Python.
 
-This is deliberately a different kind of capability from app/gap.py and
-app/costing.py: those compute a number before the LLM runs. This module
-verifies the LLM's own output against hard constraints AFTER it runs, using
-plain Python (substring checks against the recipe's actual ingredient list —
-not another LLM call asking "did you follow the rules?", which would just be
-trusting the model to grade itself), and closes the loop by retrying once
-with the specific, code-detected problems listed out. If the recipe still
-violates a constraint after the corrective retry, it is not discarded
-(per product_spec.md: never return a broken/empty result) — it's returned
-with the violations attached so the UI can show an honest warning instead of
-silently serving a recipe that, say, uses an out-of-stock ingredient.
+If a recipe breaks a rule, the model gets one retry with the exact problems listed.
+If the second try still breaks one, the better recipe is returned with the problems
+in `constraint_warnings`, and the UI shows them on the card.
 
 Of the free-text style box, only hot/iced and "no dairy"/"vegan" are checked.
-Whether the drink would really taste the way the model's numbers say isn't.
+Nothing here can tell whether the drink tastes the way the model's numbers say.
 """
 
 import json
@@ -140,9 +132,39 @@ def check_constraint_compliance(
     return violations
 
 
-def check_flavor_target(
-    drink: GeneratedDrink, target: GapTarget | None, style_constraint: str | None
+# The tweak buttons in the UI, as the axis each one should move and which way.
+TWEAK_AXES = {
+    "less sweet": ("sweetness", -1),
+    "more sweet": ("sweetness", 1),
+    "more body": ("body", 1),
+    "lighter": ("body", -1),
+    "less bitter": ("bitterness", -1),
+}
+
+
+def check_tweak(
+    drink: GeneratedDrink, tweak: str | None, previous: GeneratedDrink | None
 ) -> list[str]:
+    """Did "less sweet" lower the sweetness? Free-text tweaks aren't checked."""
+    axis, direction = TWEAK_AXES.get((tweak or "").strip().lower(), (None, 0))
+    if axis is None or previous is None:
+        return []
+    before, after = getattr(previous.flavor, axis), getattr(drink.flavor, axis)
+    if before == (10 if direction > 0 else 0):  # already as far as the scale goes
+        return []
+    if (after - before) * direction > 0:
+        return []
+    return [f"Asked for {tweak}, but {axis} went from {before:g} to {after:g}."]
+
+
+def check_temperature(drink: GeneratedDrink, style_constraint: str | None) -> list[str]:
+    wanted = wanted_temperature(style_constraint)
+    if wanted and drink.flavor.temperature != wanted:
+        return [f"Drink is {drink.flavor.temperature}, but {wanted} was requested."]
+    return []
+
+
+def check_flavor_target(drink: GeneratedDrink, target: GapTarget | None) -> list[str]:
     """Did the drink land where the gap search told it to? Checks the numbers
     the model reported; it can't check how the drink would actually taste."""
     if target is None:
@@ -156,9 +178,6 @@ def check_flavor_target(
             violations.append(
                 f"{axis.capitalize()} is {value:g}, outside the target range {low:g} to {high:g}."
             )
-    wanted = wanted_temperature(style_constraint)
-    if wanted and drink.flavor.temperature != wanted:
-        violations.append(f"Drink is {drink.flavor.temperature}, but {wanted} was requested.")
     return violations
 
 
@@ -179,6 +198,8 @@ def generate_validated_drink(
     available: list[str] | None = None,
     target: GapTarget | None = None,
     style_constraint: str | None = None,
+    tweak: str | None = None,
+    previous_drink: GeneratedDrink | None = None,
 ) -> GeneratedDrink:
     """Call Groq, validate shape + units, then check every rule in code.
 
@@ -190,9 +211,13 @@ def generate_validated_drink(
     """
 
     def check(drink: GeneratedDrink) -> list[str]:
-        return check_constraint_compliance(
-            drink, out_of_stock or [], must_use or [], available
-        ) + check_diet(drink, style_constraint) + check_flavor_target(drink, target, style_constraint)
+        return [
+            *check_constraint_compliance(drink, out_of_stock or [], must_use or [], available),
+            *check_diet(drink, style_constraint),
+            *check_temperature(drink, style_constraint),
+            *check_flavor_target(drink, target),
+            *check_tweak(drink, tweak, previous_drink),
+        ]
 
     best: GeneratedDrink | None = None
     prompt = user_prompt

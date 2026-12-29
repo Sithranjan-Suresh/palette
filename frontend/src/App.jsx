@@ -18,6 +18,7 @@ const LOADER_DURATION_MS = 2200;
 const GAP_DEBOUNCE_MS = 350;
 const MENU_RETRY_MS = 8000;
 const KEPT_MENU_STORAGE_KEY = "palette_kept_menu";
+const MAX_KEPT_DRINKS = 100; // the server rejects more than this
 const DRINKS_INVENTED_KEY = "palette_drinks_invented";
 
 function drinkToMenuItem(drink) {
@@ -32,7 +33,8 @@ function loadKeptMenu() {
   try {
     const raw = localStorage.getItem(KEPT_MENU_STORAGE_KEY);
     const saved = raw ? JSON.parse(raw) : [];
-    return Array.isArray(saved) ? saved.filter((item) => item?.name && item?.flavor) : [];
+    return Array.isArray(saved) ? saved.filter((item) => item?.name && item?.flavor && Array.isArray(item.ingredients))
+          .slice(-MAX_KEPT_DRINKS) : [];
   } catch {
     return [];
   }
@@ -89,6 +91,7 @@ function App() {
   const gapDebounceRef = useRef(null);
   const gapRequestRef = useRef(0);
   const inFlightRef = useRef(false);
+  const resultsRef = useRef(null);
 
   useEffect(() => {
     // Loading the menu also wakes the free-tier server before the first "Compute drink".
@@ -138,6 +141,13 @@ function App() {
     }, 3400);
   }
 
+  function showResults() {
+    // On a phone the results sit below the form, out of sight.
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
   function handleStyleConstraintChange(value) {
     setStyleConstraint(value);
     if (gapDebounceRef.current) clearTimeout(gapDebounceRef.current);
@@ -150,6 +160,7 @@ function App() {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setIsLoading(true);
+    showResults();
     setError(null);
     setRefreshError(null);
     try {
@@ -195,6 +206,7 @@ function App() {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setIsRefreshing(true);
+    showResults();
     setError(null);
     setRefreshError(null);
     try {
@@ -213,9 +225,12 @@ function App() {
   }
 
   function handleKeepDrink(drink) {
-    if (keptMenu.some((item) => item.name === drink.name)) return;
-    setKeptMenu([...keptMenu, drinkToMenuItem(drink)]);
-    pushToast(`${keptMenu.length + 1} on your menu`, Flame);
+    // A tweaked drink can keep its name, so saving it updates the one on the menu.
+    const others = keptMenu.filter((item) => item.name !== drink.name);
+    const isUpdate = others.length < keptMenu.length;
+    const next = [...others, drinkToMenuItem(drink)].slice(-MAX_KEPT_DRINKS);
+    setKeptMenu(next);
+    pushToast(isUpdate ? `${drink.name} updated` : `${next.length} on your menu`, Flame);
   }
 
   function handleRemoveKept(name) {
@@ -224,7 +239,8 @@ function App() {
 
   const refreshDrinks = refreshItems.map((item) => item.drink);
   const refreshTargets = refreshItems.map((item) => item.gap_target);
-  const keptNames = new Set(keptMenu.map((item) => item.name));
+  const keptDrinks = new Set(keptMenu.map((item) => JSON.stringify(item)));
+  const isKept = (drink) => keptDrinks.has(JSON.stringify(drinkToMenuItem(drink)));
 
   if (appLoading) {
     return (
@@ -259,7 +275,7 @@ function App() {
         </motion.div>
 
         <motion.p variants={headerItem} className="header-eyebrow">
-          ☕ Flavor-space engine for cafés
+          ☕ A drink inventor for cafés
         </motion.p>
         <motion.h1
           variants={headerItem}
@@ -272,7 +288,7 @@ function App() {
           Palette
         </motion.h1>
         <motion.p variants={headerItem} className="tagline">
-          It doesn't look up a recipe. It computes one.
+          New drinks from what you have in stock.
         </motion.p>
 
         <motion.div variants={headerItem} className="stats-bar">
@@ -306,7 +322,7 @@ function App() {
           <KeptMenuPanel keptMenu={keptMenu} onRemove={handleRemoveKept} />
         </section>
 
-        <section className="results-section">
+        <section className="results-section" ref={resultsRef}>
           <FlavorChart
             baselineMenu={baselineMenu}
             keptMenu={keptMenu}
@@ -317,13 +333,13 @@ function App() {
           />
           {isLoading && (
             <p className="loading-indicator">
-              Computing the flavor gap
+              Finding the gap and writing the recipe
               <span className="loading-dots"><span /><span /><span /></span>
             </p>
           )}
           {isRefreshing && (
             <p className="loading-indicator">
-              Computing {refreshCount} coordinated gaps and drinks
+              Inventing {refreshCount} drinks (this can take half a minute)
               <span className="loading-dots"><span /><span /><span /></span>
             </p>
           )}
@@ -334,14 +350,14 @@ function App() {
             <RecipeCard
               drink={generatedDrink}
               onKeep={handleKeepDrink}
-              isKept={generatedDrink ? keptNames.has(generatedDrink.name) : false}
+              isKept={generatedDrink ? isKept(generatedDrink) : false}
             />
           ) : (
             <MenuRefreshResults
               items={refreshItems}
               failedCount={refreshFailedCount}
               onKeep={handleKeepDrink}
-              keptNames={keptNames}
+              isKept={isKept}
             />
           )}
         </section>

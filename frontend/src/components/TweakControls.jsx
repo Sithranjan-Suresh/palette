@@ -10,7 +10,7 @@ export default function TweakControls({ onTweak, disabled }) {
       animate={{ opacity: 1, y: 0 }}
       transition={{ type: "spring", stiffness: 260, damping: 22 }}
     >
-      <p className="panel-eyebrow">Tweak — 02</p>
+      <p className="panel-eyebrow">2. Tweak</p>
       <div className="tweak-buttons">
         {TWEAKS.map((tweak) => (
           <motion.button

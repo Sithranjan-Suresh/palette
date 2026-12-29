@@ -23,8 +23,8 @@ export default function RecipeCard({ drink, onKeep, isKept }) {
   if (!drink) {
     return (
       <div className="recipe-ticket recipe-ticket--empty">
-        <p className="panel-eyebrow panel-eyebrow--paper">Recipe — 03</p>
-        <p>Compute a drink to print the ticket here.</p>
+        <p className="panel-eyebrow panel-eyebrow--paper">3. Recipe</p>
+        <p>Your recipe will show up here.</p>
       </div>
     );
   }
@@ -45,7 +45,7 @@ export default function RecipeCard({ drink, onKeep, isKept }) {
       transition={{ type: "spring", stiffness: 220, damping: 20 }}
     >
       <div className="recipe-ticket-header">
-        <p className="panel-eyebrow panel-eyebrow--paper">Recipe — 03</p>
+        <p className="panel-eyebrow panel-eyebrow--paper">3. Recipe</p>
         <div className="recipe-ticket-actions">
           {onKeep && (
             <motion.button

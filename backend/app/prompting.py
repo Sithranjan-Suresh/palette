@@ -27,12 +27,28 @@ Ratio amounts MUST use real, physical bar/kitchen units a barista can act on imm
 fluid ounces (oz), milliliters (ml), pumps, teaspoons (tsp), tablespoons (tbsp), shots, dashes,
 or whole counts (e.g. "1 wedge"). NEVER use vague non-physical units like "units", "parts",
 "portions", or unitless numbers. Example of a GOOD amount: "1.5 oz", "2 pumps", "1/4 tsp".
-Example of a BAD amount to avoid: "1.5 units".
+Example of a BAD amount to avoid: "1.5 units". Count fresh herbs in sprigs, not leaves.
 """
 
 
+RECIPE_FIELDS = {"name", "flavor", "ratios", "steps", "tasting_note", "estimated_cost"}
+
+# The gap is already computed from the whole menu. The prompt only needs enough of
+# it to avoid copying a drink, and Groq's free tier allows 8,000 tokens a minute.
+MAX_MENU_ITEMS_IN_PROMPT = 20
+
+
 def _serialize_menu(menu: list[MenuItem]) -> str:
-    return json.dumps([m.model_dump() for m in menu])
+    return "\n".join(
+        f"- {m.name[:80]} ({m.flavor.temperature}, sweetness {m.flavor.sweetness:g}, "
+        f"body {m.flavor.body:g}): {', '.join(m.ingredients[:8])[:160]}"
+        for m in menu[-MAX_MENU_ITEMS_IN_PROMPT:]
+    )
+
+
+def _serialize_available(req: GenerationRequest) -> str:
+    """Prices stay out: costing.py does that math, not the model."""
+    return ", ".join(i.name for i in req.available_ingredients) or "none specified"
 
 
 def build_generate_prompt(
@@ -46,13 +62,10 @@ def build_generate_prompt(
         + JSON_SCHEMA_DESCRIPTION
     )
 
-    available = ", ".join(
-        f"{i.name}" + (f" (${i.cost_per_unit}/unit)" if i.cost_per_unit else "")
-        for i in req.available_ingredients
-    ) or "none specified"
+    available = _serialize_available(req)
 
     user_lines = [
-        f"Existing baseline menu (for gap analysis):\n{_serialize_menu(baseline_menu)}",
+        f"Existing baseline menu (do not copy these):\n{_serialize_menu(baseline_menu)}",
         f"\nAvailable ingredients (use ONLY these, plus water and ice): {available}",
         f"Out of stock / must NOT use: {', '.join(req.out_of_stock) or 'none'}",
         f"Must use (use at least one of these): {', '.join(req.must_use) or 'none'}",
@@ -62,11 +75,12 @@ def build_generate_prompt(
     if req.tweak and req.previous_drink:
         user_lines.append(
             "\nThis is a TWEAK request, not a fresh invention. "
-            f"Previous drink: {json.dumps(req.previous_drink.model_dump())}\n"
+            f"Previous drink: {req.previous_drink.model_dump_json(include=RECIPE_FIELDS)}\n"
             f"Requested tweak: \"{req.tweak}\"\n"
             "Adjust the previous drink consistently with this tweak — keep the same "
             "general identity/name theme where reasonable, shift the flavor coordinates "
-            "and recipe to reflect the tweak, do not invent an unrelated drink."
+            "and recipe to reflect the tweak, do not invent an unrelated drink. "
+            "Do not write the tweak into the name (no '(Less Sweet)')."
         )
     else:
         gap_dict = gap_target.as_dict()
@@ -106,14 +120,11 @@ def build_menu_refresh_prompt(
         + JSON_SCHEMA_DESCRIPTION
     )
 
-    available = ", ".join(
-        f"{i.name}" + (f" (${i.cost_per_unit}/unit)" if i.cost_per_unit else "")
-        for i in req.available_ingredients
-    ) or "none specified"
+    available = _serialize_available(req)
 
     gap_dict = gap_target.as_dict()
     user_lines = [
-        f"Existing baseline menu:\n{_serialize_menu(baseline_menu)}",
+        f"Existing baseline menu (do not copy these):\n{_serialize_menu(baseline_menu)}",
         f"\nAvailable ingredients (use ONLY these, plus water and ice): {available}",
         f"Out of stock / must NOT use: {', '.join(req.out_of_stock) or 'none'}",
         f"Must use (use at least one of these): {', '.join(req.must_use) or 'none'}",

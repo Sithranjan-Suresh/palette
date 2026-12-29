@@ -1,9 +1,11 @@
 import json
 
+import groq
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import validation
+from app import groq_client, validation
 from app.batch import find_repeats
 from app.costing import _parse_quantity, apply_computed_cost
 from app.gap import GapTarget, wanted_temperature
@@ -15,6 +17,8 @@ from app.validation import (
     check_constraint_compliance,
     check_diet,
     check_flavor_target,
+    check_temperature,
+    check_tweak,
     generate_validated_drink,
 )
 
@@ -77,10 +81,29 @@ def test_must_use_item_counts_as_available():
 
 def test_flavor_target():
     target = GapTarget(sweetness=5, body=5, min_distance=1, considered=1)
-    assert not check_flavor_target(drink(["x"], sweetness=6.5), target, "iced only")
-    assert check_flavor_target(drink(["x"], sweetness=9), target, None)
-    assert check_flavor_target(drink(["x"], temperature="hot"), target, "iced only")
-    assert not check_flavor_target(drink(["x"], sweetness=9), None, None)
+    assert not check_flavor_target(drink(["x"], sweetness=6.5), target)
+    assert check_flavor_target(drink(["x"], sweetness=9), target)
+    assert not check_flavor_target(drink(["x"], sweetness=9), None)
+
+
+def test_temperature():
+    assert check_temperature(drink(["x"], temperature="hot"), "iced only")
+    assert not check_temperature(drink(["x"], temperature="iced"), "iced only")
+
+
+@pytest.mark.parametrize(
+    "tweak, before, after, caught",
+    [
+        ("less sweet", 5, 4, False),
+        ("less sweet", 5, 5, True),
+        ("more sweet", 5, 3, True),
+        ("less sweet", 0, 0, False),  # can't go lower
+        ("remove dairy", 5, 5, False),
+    ],
+)
+def test_tweak_moves_the_right_way(tweak, before, after, caught):
+    old, new = drink(["x"], sweetness=before), drink(["x"], sweetness=after)
+    assert bool(check_tweak(new, tweak, old)) is caught
 
 
 def test_wanted_temperature_uses_whole_words():
@@ -96,6 +119,20 @@ def test_wanted_temperature_uses_whole_words():
 )
 def test_parse_quantity(amount, expected):
     assert _parse_quantity(amount) == (expected and pytest.approx(expected, abs=0.01))
+
+
+@pytest.mark.parametrize(
+    "amount, ingredient, expected",
+    [
+        ("1 tbsp", "honey", 0.5),
+        ("3 tsp", "vanilla syrup", 0.5),
+        ("1 tsp", "matcha powder", 1),  # priced per spoon
+        ("4 leaves", "mint", None),
+        ("2 sprigs", "mint", 2),
+    ],
+)
+def test_quantity_depends_on_the_ingredient(amount, ingredient, expected):
+    assert _parse_quantity(amount, ingredient) == expected
 
 
 @pytest.mark.parametrize(
@@ -234,3 +271,70 @@ def test_generate_endpoint_checks_the_target(client, model):
     reply = client.post("/api/generate", json=TWO_INGREDIENTS)
     warnings = reply.json()["drink"]["constraint_warnings"]
     assert any("outside the target range" in w for w in warnings)
+
+
+def groq_error(status, retry_after=None):
+    request = httpx.Request("POST", "https://groq.test")
+    headers = {"retry-after": str(retry_after)} if retry_after is not None else {}
+    response = httpx.Response(status, headers=headers, request=request)
+    kind = groq.RateLimitError if status == 429 else groq.APIStatusError
+    return kind("error", response=response, body=None)
+
+
+@pytest.fixture
+def groq_replies(monkeypatch):
+    """Queue replies from Groq itself; returns the models asked and the waits taken."""
+    def use(*replies):
+        queue, models, waits = list(replies), [], []
+
+        def fake(model, _system, _user):
+            models.append(model)
+            reply = queue.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+        monkeypatch.setattr(groq_client, "_complete", fake)
+        monkeypatch.setattr(groq_client.time, "sleep", waits.append)
+        return models, waits
+    return use
+
+
+@pytest.mark.parametrize("status", [429, 404, 500])
+def test_fallback_model_answers_when_the_main_one_fails(groq_replies, status):
+    models, waits = groq_replies(groq_error(status, 30), "{}")
+    assert groq_client.chat_json("s", "u") == "{}"
+    assert models == [groq_client.MODEL_NAME, groq_client.FALLBACK_MODEL] and waits == []
+
+
+def test_short_limit_waits_once(groq_replies):
+    models, waits = groq_replies(groq_error(429, 8), groq_error(429, 3), "{}")
+    assert groq_client.chat_json("s", "u") == "{}"
+    assert waits == [3] and len(models) == 3
+
+
+def test_long_limit_fails_fast(groq_replies):
+    _, waits = groq_replies(groq_error(429, 40), groq_error(429, 50))
+    with pytest.raises(PaletteRateLimitError) as caught:
+        groq_client.chat_json("s", "u")
+    assert caught.value.retry_after == 40 and waits == []
+
+
+def test_both_models_down(groq_replies):
+    groq_replies(groq_error(500), groq_error(404))
+    with pytest.raises(PaletteModelError):
+        groq_client.chat_json("s", "u")
+
+
+def test_rate_limit_message_says_how_long(client, model):
+    model(PaletteRateLimitError("limit", 40))
+    assert "about 40 seconds" in client.post("/api/generate", json=TWO_INGREDIENTS).json()["detail"]
+    model(PaletteRateLimitError("limit", 5000))
+    assert "come back later" in client.post("/api/generate", json=TWO_INGREDIENTS).json()["detail"]
+
+
+def test_a_big_kept_menu_keeps_the_prompt_small(client, model):
+    kept = {"name": "N" * 500, "flavor": recipe(["x"])["flavor"], "ingredients": ["i" * 200] * 20}
+    prompts = model(recipe(["espresso"], sweetness=9, body=9), recipe(["espresso"]))
+    client.post("/api/generate", json={**TWO_INGREDIENTS, "extra_menu": [kept] * 100})
+    assert len(prompts[0]) < 8000

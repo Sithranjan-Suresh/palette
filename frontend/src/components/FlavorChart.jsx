@@ -82,8 +82,8 @@ export default function FlavorChart({
   return (
     <div className="instrument-panel">
       <div className="instrument-header">
-        <p className="panel-eyebrow">Flavor map — sweetness × body</p>
-        <h2>{multiMode ? "Live readout — menu refresh" : "Live readout"}</h2>
+        <p className="panel-eyebrow">Flavor map: sweetness × body</p>
+        <h2>{multiMode ? "Your new drinks" : "Your menu"}</h2>
       </div>
 
       <ResponsiveContainer width="100%" height={380}>
@@ -144,7 +144,7 @@ export default function FlavorChart({
             >
               {targets.length <= 1 && (
                 <Label
-                  value="computed gap"
+                  value="biggest gap"
                   position="insideTopLeft"
                   fill="#2c6e30"
                   fontFamily="var(--font-display)"
@@ -199,7 +199,7 @@ export default function FlavorChart({
           <span><i className="legend-dot legend-dot--generated" /> invented drink</span>
         )}
         {targets.length > 0 && (
-          <span><i className="legend-dot legend-dot--target" /> computed gap{targets.length > 1 ? "s" : ""}</span>
+          <span><i className="legend-dot legend-dot--target" /> biggest gap{targets.length > 1 ? "s" : ""}</span>
         )}
       </div>
     </div>

@@ -1457,6 +1457,11 @@ main {
   color: var(--ink-dim);
 }
 
+/* .refresh-btn stretches to fill its row in the form; here it shouldn't. */
+.landing-footer-cta .refresh-btn {
+  flex: 0 0 auto;
+}
+
 @media (max-width: 640px) {
   .landing-stats-inner {
     flex-direction: column;

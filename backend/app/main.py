@@ -54,13 +54,18 @@ def root():
 
 
 @app.exception_handler(PaletteRateLimitError)
-def rate_limited(_request: Request, _exc: PaletteRateLimitError):
+def rate_limited(_request: Request, exc: PaletteRateLimitError):
+    if exc.retry_after is None:
+        when = "Wait a minute and try again. If it keeps happening, the daily limit is used up."
+    elif exc.retry_after <= 90:
+        when = f"Try again in about {max(1, round(exc.retry_after))} seconds."
+    else:
+        when = "Today's limit is used up, so please come back later."
     return JSONResponse(
         status_code=429,
         content={
             "error": "rate_limit",
-            "detail": "The AI service's free limit was reached. Wait a minute and try again. "
-            "If it keeps happening, the daily limit is used up.",
+            "detail": f"The AI service's free limit was reached. {when}",
         },
     )
 
@@ -116,6 +121,8 @@ def generate(req: GenerationRequest):
         available=[i.name for i in req.available_ingredients],
         target=None if is_tweak else target,
         style_constraint=req.style_constraint,
+        tweak=req.tweak,
+        previous_drink=req.previous_drink,
     )
     apply_computed_cost(drink, req.available_ingredients)
     return {"drink": drink, "gap_target": target.as_dict()}

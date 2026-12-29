@@ -1,17 +1,9 @@
-"""Bundled reference wholesale price data for common café ingredients.
+"""Rough reference prices, used only for ingredients the user hasn't priced.
 
-This is real external data (rough US café-supply wholesale pricing, sourced
-offline), not invented by the LLM and not something the user has to type in
-themselves. It's bundled as a static table rather than fetched from a live
-API on every request: a hackathon demo depends on the network in the room,
-and a flaky third-party price API failing mid-demo is a worse outcome than a
-slightly-stale static reference. Costs are approximate $ per the unit
-typically used for that ingredient in a recipe line (e.g. per oz, per shot,
-per tsp) — see app/costing.py for how a ratio's parsed quantity is matched
-against this.
-
-Used only as a fallback when the user hasn't entered their own cost_per_unit
-for an ingredient — a user-entered price always takes priority.
+These are ballpark figures with no source on file, so the UI labels any total that
+uses them. Prices are in dollars per unit used in a recipe line: per shot for
+espresso, per ounce for liquids, per spoon or piece for the rest. See
+app/costing.py for the matching.
 """
 
 REFERENCE_PRICES: dict[str, float] = {

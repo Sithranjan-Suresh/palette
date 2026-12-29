@@ -44,27 +44,27 @@ const FEATURES = [
   {
     color: "blue",
     icon: <Calculator size={28} />,
-    title: "Real Computed Gaps",
-    desc: "A deterministic grid search finds the most under-served point in flavor space before the AI is ever called — and you watch the point land inside it.",
+    title: "Finds the gap",
+    desc: "Plain code finds the spot on the flavor map your menu covers least. The AI writes a drink for that spot, and you see it on the chart.",
     initRotate: -3,
   },
   {
     color: "pink",
     icon: <Shuffle size={28} />,
-    title: "Coordinated Batches",
-    desc: "Refresh the whole menu at once — a greedy farthest-point search spreads multiple drinks across the open space instead of clustering.",
+    title: "Refreshes the whole menu",
+    desc: "Ask for two to six drinks at once. Each one gets its own gap, so the set spreads across the map.",
     initRotate: 0,
   },
   {
     color: "yellow",
     icon: <Coffee size={28} />,
-    title: "Honest Costing",
-    desc: "Real arithmetic from your entered prices, or a bundled reference table — never a guess dressed up as a computation.",
+    title: "Shows where the cost comes from",
+    desc: "Costs are added up from your prices, or from rough reference prices. If a price is missing, the cost is labeled as an AI estimate.",
     initRotate: 3,
   },
 ];
 
-const MARQUEE_TEXT = "Computed, not retrieved  •  Real flavor math  •  Deterministic gap search  •  Honest cost arithmetic  •  No vibes allowed  •  5-axis flavor space  •  ";
+const MARQUEE_TEXT = "Uses what you have  •  Skips what's out of stock  •  Full recipe and steps  •  Cost per drink  •  Printable ticket  •  ";
 
 export default function LandingPage({ onStart }) {
   const containerRef = useRef(null);
@@ -132,9 +132,9 @@ export default function LandingPage({ onStart }) {
             animate={{ opacity: 1, y: 0 }}
             transition={{ type: "spring", stiffness: 100, damping: 12, delay: 0.12 }}
           >
-            Stop Guessing. <br />
+            Invent a drink from <br />
             <span className="landing-h1-accent">
-              Start Computing.
+              what's in stock.
             </span>
           </motion.h1>
 
@@ -146,8 +146,8 @@ export default function LandingPage({ onStart }) {
             transition={{ type: "spring", stiffness: 90, damping: 14, delay: 0.22 }}
           >
             It's 7am, the oat milk delivery didn't show, and three drinks on the board can't be made.
-            Palette invents a complete, original drink from exactly what's in the building today —
-            <span className="landing-sub-accent"> computed, not retrieved.</span>
+            Palette writes a new one from
+            <span className="landing-sub-accent"> what you still have.</span>
           </motion.p>
 
           <motion.div
@@ -163,7 +163,7 @@ export default function LandingPage({ onStart }) {
               whileHover={{ scale: 1.05, rotate: -1 }}
               whileTap={{ scale: 0.95 }}
             >
-              <Coffee size={18} /> Start Inventing <ArrowRight size={18} />
+              <Coffee size={18} /> Start inventing <ArrowRight size={18} />
             </motion.button>
           </motion.div>
 
@@ -180,7 +180,7 @@ export default function LandingPage({ onStart }) {
             >
               <ChevronDown size={28} />
             </motion.div>
-            <span>scroll to explore</span>
+            <span>scroll for more</span>
           </motion.div>
         </div>
       </section>
@@ -239,9 +239,9 @@ export default function LandingPage({ onStart }) {
             transition={{ type: "spring", stiffness: 100, damping: 16, delay: 0.1 }}
           >
             <h2>
-              Built on real math, <br /><span className="landing-h1-accent">not vibes.</span>
+              Every recipe <br /><span className="landing-h1-accent">gets checked.</span>
             </h2>
-            <p>The gap search, the rule checks and the cost math are plain code you can check by hand.</p>
+            <p>Code checks every recipe against your stock, your must-use list and the target on the map. A recipe that fails gets one retry, and anything still wrong is shown on the card.</p>
           </motion.div>
           <motion.div
             className="landing-stats-grid"
@@ -252,15 +252,15 @@ export default function LandingPage({ onStart }) {
           >
             <div className="landing-stat">
               <div className="landing-stat-value"><CountUp target={5} /></div>
-              <div className="landing-stat-label">Flavor axes tracked</div>
+              <div className="landing-stat-label">Flavor traits per drink</div>
             </div>
             <div className="landing-stat">
-              <div className="landing-stat-value"><CountUp target={100} suffix="%" /></div>
-              <div className="landing-stat-label">Deterministic gap math</div>
+              <div className="landing-stat-value"><CountUp target={6} /></div>
+              <div className="landing-stat-label">Drinks per refresh, at most</div>
             </div>
             <div className="landing-stat">
               <div className="landing-stat-value"><CountUp target={289} /></div>
-              <div className="landing-stat-label">Grid points searched per gap</div>
+              <div className="landing-stat-label">Spots checked per gap</div>
             </div>
           </motion.div>
         </div>
