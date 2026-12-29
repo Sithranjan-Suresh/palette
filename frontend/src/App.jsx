@@ -11,12 +11,12 @@ import KeptMenuPanel from "./components/KeptMenuPanel";
 import ToastStack from "./components/ToastStack";
 import Loader from "./components/Loader";
 import LandingPage from "./components/LandingPage";
-import { fetchBaselineMenu, fetchGapTarget, generateDrink, refreshMenu, pingBackend } from "./api";
+import { fetchBaselineMenu, fetchGapTarget, generateDrink, refreshMenu } from "./api";
 
 const LOADER_DURATION_MS = 2200;
 
-const DEBOUNCE_MS = 400;
 const GAP_DEBOUNCE_MS = 350;
+const MENU_RETRY_MS = 8000;
 const KEPT_MENU_STORAGE_KEY = "palette_kept_menu";
 const DRINKS_INVENTED_KEY = "palette_drinks_invented";
 
@@ -31,7 +31,8 @@ function drinkToMenuItem(drink) {
 function loadKeptMenu() {
   try {
     const raw = localStorage.getItem(KEPT_MENU_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const saved = raw ? JSON.parse(raw) : [];
+    return Array.isArray(saved) ? saved.filter((item) => item?.name && item?.flavor) : [];
   } catch {
     return [];
   }
@@ -85,22 +86,41 @@ function App() {
   const [drinksInvented, setDrinksInvented] = useState(loadDrinksInvented);
   const [toasts, setToasts] = useState([]);
 
-  const debounceRef = useRef(null);
   const gapDebounceRef = useRef(null);
+  const gapRequestRef = useRef(0);
   const inFlightRef = useRef(false);
 
   useEffect(() => {
-    // Fire-and-forget ping to wake the Render free-tier backend immediately on mount
-    // so it's warm by the time the user hits "Compute drink".
-    pingBackend();
-    fetchBaselineMenu()
-      .then(setBaselineMenu)
-      .catch(() => setError("Couldn't load the baseline menu."));
+    // Loading the menu also wakes the free-tier server before the first "Compute drink".
+    let cancelled = false;
+    let timer;
+    function load(attemptsLeft) {
+      fetchBaselineMenu()
+        .then((menu) => !cancelled && setBaselineMenu(menu))
+        .catch((err) => {
+          if (cancelled) return;
+          if (attemptsLeft > 0) timer = setTimeout(() => load(attemptsLeft - 1), MENU_RETRY_MS);
+          else setError(err.message);
+        });
+    }
+    load(4);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, []);
 
+  function updateGapTarget(style, menu) {
+    // Replies can arrive out of order while typing; only the newest one counts.
+    const id = ++gapRequestRef.current;
+    fetchGapTarget(style, menu)
+      .then((target) => id === gapRequestRef.current && setGapTarget(target))
+      .catch(() => {});
+  }
+
   useEffect(() => {
-    fetchGapTarget(styleConstraint, keptMenu).then(setGapTarget).catch(() => {});
-  }, [keptMenu]); // eslint-disable-line react-hooks/exhaustive-deps
+    updateGapTarget(styleConstraint, keptMenu);
+  }, [keptMenu, baselineMenu]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     localStorage.setItem(KEPT_MENU_STORAGE_KEY, JSON.stringify(keptMenu));
@@ -122,48 +142,40 @@ function App() {
     setStyleConstraint(value);
     if (gapDebounceRef.current) clearTimeout(gapDebounceRef.current);
     gapDebounceRef.current = setTimeout(() => {
-      fetchGapTarget(value, keptMenu).then(setGapTarget).catch(() => {});
+      updateGapTarget(value, keptMenu);
     }, GAP_DEBOUNCE_MS);
   }
 
-  function runGeneration(request) {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(async () => {
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
-      setIsLoading(true);
-      setError(null);
-      // a fresh single generation replaces any batch view on screen
-      setRefreshItems([]);
-      try {
-        const drink = await generateDrink({ ...request, extra_menu: keptMenu });
-        setGeneratedDrink(drink);
-        setGenerationRequest(request);
+  async function runGeneration(request) {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setIsLoading(true);
+    setError(null);
+    setRefreshError(null);
+    try {
+      const drink = await generateDrink({ ...request, extra_menu: keptMenu });
+      setGeneratedDrink(drink);
+      setGenerationRequest(request);
+      setRefreshItems([]); // a single drink replaces any batch on screen
 
-        if (!request.tweak) {
-          setDrinksInvented((prev) => {
-            const next = prev + 1;
-            if (prev === 0) {
-              pushToast("First drink invented!", PartyPopper);
-            }
-            return next;
-          });
-          if (drink.cost_source === "computed") {
-            pushToast(
-              drink.priced_with_reference_data
-                ? "Cost computed (reference prices)"
-                : "Cost computed from your prices",
-              DollarSign
-            );
-          }
+      if (!request.tweak) {
+        if (drinksInvented === 0) pushToast("First drink invented!", PartyPopper);
+        setDrinksInvented((prev) => prev + 1);
+        if (drink.cost_source === "computed") {
+          pushToast(
+            drink.priced_with_reference_data
+              ? "Cost computed (reference prices)"
+              : "Cost computed from your prices",
+            DollarSign
+          );
         }
-      } catch (err) {
-        setError(err.message || "Couldn't generate, try again.");
-      } finally {
-        setIsLoading(false);
-        inFlightRef.current = false;
       }
-    }, DEBOUNCE_MS);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setIsLoading(false);
+      inFlightRef.current = false;
+    }
   }
 
   function handleSubmit(request) {
@@ -180,30 +192,30 @@ function App() {
   }
 
   async function handleRefresh(payload) {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setIsRefreshing(true);
+    setError(null);
     setRefreshError(null);
-    // a menu refresh replaces any single-drink view on screen
-    setGeneratedDrink(null);
     try {
       const result = await refreshMenu({ ...payload, count: refreshCount, extra_menu: keptMenu });
+      setGeneratedDrink(null); // a batch replaces any single drink on screen
       setRefreshItems(result.items);
       setRefreshFailedCount(result.failed_count || 0);
       setDrinksInvented((prev) => prev + result.items.length);
       pushToast(`${result.items.length} new drinks invented!`, Sparkles);
     } catch (err) {
-      setRefreshError(err.message || "Couldn't refresh the menu, try again.");
+      setRefreshError(err.message);
     } finally {
       setIsRefreshing(false);
+      inFlightRef.current = false;
     }
   }
 
   function handleKeepDrink(drink) {
-    setKeptMenu((prev) => {
-      if (prev.some((item) => item.name === drink.name)) return prev;
-      const next = [...prev, drinkToMenuItem(drink)];
-      pushToast(`Menu streak: ${next.length}`, Flame);
-      return next;
-    });
+    if (keptMenu.some((item) => item.name === drink.name)) return;
+    setKeptMenu([...keptMenu, drinkToMenuItem(drink)]);
+    pushToast(`${keptMenu.length + 1} on your menu`, Flame);
   }
 
   function handleRemoveKept(name) {
@@ -253,6 +265,7 @@ function App() {
           variants={headerItem}
           className="app-title-link"
           onClick={() => setView("landing")}
+          onKeyDown={(e) => e.key === "Enter" && setView("landing")}
           role="button"
           tabIndex={0}
         >
@@ -288,7 +301,7 @@ function App() {
             onRefreshCountChange={setRefreshCount}
           />
           {generatedDrink && (
-            <TweakControls onTweak={handleTweak} disabled={isLoading} />
+            <TweakControls onTweak={handleTweak} disabled={isLoading || isRefreshing} />
           )}
           <KeptMenuPanel keptMenu={keptMenu} onRemove={handleRemoveKept} />
         </section>

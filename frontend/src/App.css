@@ -185,14 +185,14 @@
 
 main {
   display: grid;
-  grid-template-columns: 340px 1fr;
+  grid-template-columns: 340px minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
 
 @media (max-width: 900px) {
   main {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -251,7 +251,7 @@ main {
 
 .ingredient-row {
   display: grid;
-  grid-template-columns: 1fr 88px 26px;
+  grid-template-columns: minmax(0, 1fr) 80px 22px;
   gap: 6px;
 }
 
@@ -314,6 +314,7 @@ main {
 }
 
 .remove-btn {
+  padding: 0;
   background: none;
   border: none;
   color: var(--ink-faint);
@@ -670,7 +671,7 @@ main {
   min-height: 40px;
 }
 
-.tag-input input {
+.console-panel .tag-input input[type="text"] {
   flex: 1 1 80px;
   min-width: 80px;
   border: none;
@@ -682,7 +683,7 @@ main {
   padding: 2px 0;
 }
 
-.tag-input input:focus {
+.console-panel .tag-input input:focus-visible {
   outline: none;
 }
 
@@ -1460,5 +1461,11 @@ main {
   .landing-stats-inner {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .header-float {
+    display: none;
   }
 }

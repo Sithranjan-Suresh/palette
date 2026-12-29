@@ -54,9 +54,11 @@ export default function MenuRefreshResults({ items, failedCount, onKeep, keptNam
               <p className="refresh-tasting-note">{truncate(drink.tasting_note, 110)}</p>
 
               {drink.constraint_warnings && drink.constraint_warnings.length > 0 && (
-                <p className="constraint-warning constraint-warning--compact">
-                  ⚠ {drink.constraint_warnings[0]}
-                </p>
+                <div className="constraint-warning constraint-warning--compact">
+                  {drink.constraint_warnings.map((w, j) => (
+                    <p key={j}>⚠ {w}</p>
+                  ))}
+                </div>
               )}
 
               <ul className="refresh-ratios">

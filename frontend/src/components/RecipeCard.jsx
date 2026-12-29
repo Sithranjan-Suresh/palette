@@ -15,7 +15,7 @@ function truncate(text, max) {
 }
 
 function costBadgeLabel(drink) {
-  if (drink.cost_source !== "computed") return "no prices entered";
+  if (drink.cost_source !== "computed") return "AI estimate";
   return drink.priced_with_reference_data ? "incl. reference prices" : "from your prices";
 }
 
@@ -112,7 +112,7 @@ export default function RecipeCard({ drink, onKeep, isKept }) {
 
         <div className="recipe-radar">
           <ResponsiveContainer width="100%" height={190}>
-            <RadarChart data={radarData} outerRadius={68}>
+            <RadarChart data={radarData} outerRadius={56}>
               <PolarGrid stroke="var(--neo-black)" strokeOpacity={0.25} />
               <PolarAngleAxis
                 dataKey="axis"
