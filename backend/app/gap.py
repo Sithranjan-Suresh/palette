@@ -1,16 +1,11 @@
-"""Deterministic flavor-space gap computation.
+"""Finds the open spots on the flavor map.
 
-This is the actual "math" behind Palette's pitch: a coarse grid search over the
-2D sweetness/body plane (the same two axes rendered on the live chart) finds the
-point that is farthest from every existing baseline-menu drink — the most
-under-served region of the flavor space. This number is computed here, in plain
-Python, before the LLM is ever called; the LLM is then instructed to land inside
-the computed target window rather than asked to "find the gap" itself.
+A grid search over sweetness and body (the two axes on the chart) finds the point
+farthest from every drink on the menu. This runs before the model is called, and
+the model is told to land near that point.
 
-For the menu-refresh mode, the same farthest-point search runs iteratively: each
-newly chosen target is folded into the point set before searching for the next
-one (classic greedy farthest-point sampling), so a batch of N targets spreads
-itself across the open space instead of clustering on the single best gap.
+For a menu refresh the search repeats: each chosen target is added to the points
+before the next search, so the targets spread out.
 """
 
 import math

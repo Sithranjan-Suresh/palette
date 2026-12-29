@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Plus, Coffee, Shuffle } from "lucide-react";
 import TagInput from "./TagInput";
 
-// Task 6: 7am single-drink demo scenario (exactly from demo_script.md)
+// The scenario from demo_script.md
 const SINGLE_DEMO = {
   ingredients: [
     { name: "espresso", cost: "0.60" },
@@ -16,7 +16,7 @@ const SINGLE_DEMO = {
   styleConstraint: "no dairy, iced only",
 };
 
-// Task 1: Rich batch demo preset — diverse enough to prevent name convergence
+// Enough different ingredients for four different drinks
 const BATCH_DEMO = {
   ingredients: [
     { name: "espresso", cost: "0.60" },
@@ -87,6 +87,16 @@ export default function IngredientForm({
       setError("Enter at least 2 ingredients to compute a drink.");
       return null;
     }
+    const banned = new Set(outOfStock.map((name) => name.toLowerCase()));
+    const conflict = mustUse.find((name) => banned.has(name.toLowerCase()));
+    if (conflict) {
+      setError(`"${conflict}" is listed as both out of stock and must use. Remove one.`);
+      return null;
+    }
+    if (cleaned.some((i) => Number(i.cost) < 0)) {
+      setError("Prices can't be negative.");
+      return null;
+    }
     setError("");
 
     return {
@@ -115,7 +125,7 @@ export default function IngredientForm({
 
   return (
     <form className="console-panel" onSubmit={handleSubmit}>
-      <p className="panel-eyebrow">Inputs — 01</p>
+      <p className="panel-eyebrow">1. Ingredients</p>
       <h2>What's in the building today?</h2>
 
       {/* Demo preset strip */}

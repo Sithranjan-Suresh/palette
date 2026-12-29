@@ -41,7 +41,7 @@ export default function Loader() {
           transition={{ delay: 1 }}
           className="loader-subtitle"
         >
-          Computing your flavor space…
+          Loading the menu…
         </motion.p>
       </div>
     </motion.div>

@@ -18,16 +18,16 @@ const cardVariants = {
   visible: { opacity: 1, y: 0, scale: 1, transition: { type: "spring", stiffness: 260, damping: 20 } },
 };
 
-export default function MenuRefreshResults({ items, failedCount, onKeep, keptNames }) {
+export default function MenuRefreshResults({ items, failedCount, onKeep, isKept: isDrinkKept }) {
   if (!items || items.length === 0) return null;
 
   return (
     <div className="refresh-results">
       <div className="refresh-results-header">
-        <p className="panel-eyebrow panel-eyebrow--paper">Proposed menu — {items.length} drinks</p>
+        <p className="panel-eyebrow panel-eyebrow--paper">Proposed menu: {items.length} drink{items.length === 1 ? "" : "s"}</p>
         {failedCount > 0 && (
           <p className="refresh-partial-note">
-            {failedCount} item{failedCount > 1 ? "s" : ""} couldn't be generated this round — showing the rest.
+            {failedCount} drink{failedCount > 1 ? "s" : ""} couldn't be made this time. Here are the rest.
           </p>
         )}
       </div>
@@ -36,7 +36,7 @@ export default function MenuRefreshResults({ items, failedCount, onKeep, keptNam
         {items.map((item, i) => {
           const drink = item.drink;
           const color = DRINK_COLORS[i % DRINK_COLORS.length];
-          const isKept = keptNames ? keptNames.has(drink.name) : false;
+          const isKept = isDrinkKept(drink);
           return (
             <motion.div
               className="refresh-card"

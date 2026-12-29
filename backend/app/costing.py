@@ -1,18 +1,11 @@
-"""Deterministic recipe costing.
+"""Recipe costing.
 
-The LLM always returns its own guess at `estimated_cost` as part of the JSON
-contract (engineering_spec.md requires the field to always be present). But a
-guess is exactly what Palette's whole pitch argues against. When a real price
-is available for every ingredient in the recipe — either one the user typed
-in, or a fallback from the bundled reference price table in
-app/ingredient_prices.py — we throw the LLM's number away and compute the
-true cost here instead: parse the leading quantity out of each ratio's
-amount string (e.g. "1.5 pumps" -> 1.5) and multiply by that ingredient's
-price. User-entered prices always take priority over the reference table.
-Water and ice are free. The result is only labeled "computed" when every
-ingredient in the recipe was priceable this way — a partially-priced recipe
-keeps the LLM's estimate rather than silently mixing real and guessed
-numbers into one misleading total.
+The model always returns its own guess at `estimated_cost`. When every ingredient
+in the recipe has a price (one the user typed in, or a rough one from
+app/ingredient_prices.py), that guess is replaced with quantity x price, added up.
+User prices win over reference prices, and water and ice are free. If any
+ingredient can't be priced, the guess stays and is labeled "estimated", so a total
+never mixes real prices with guessed ones.
 """
 
 import re
@@ -29,14 +22,25 @@ _QUANTITY_RE = re.compile(r"^\s*([0-9]+\s*/\s*[0-9]+|[0-9]+(?:\.[0-9]+)?)")
 _MIXED_NUMBER_RE = re.compile(r"^\s*([0-9]+)\s+([0-9]+\s*/\s*[0-9]+)")
 _ML_RE = re.compile(r"^[\s0-9./]+(ml|milliliters?)\b", re.IGNORECASE)
 _CUP_RE = re.compile(r"^[\s0-9./]+cups?\b", re.IGNORECASE)
+# Four mint leaves don't cost four sprigs, so a leaf count can't be priced.
+_LEAVES_RE = re.compile(r"\b(leaf|leaves)\b", re.IGNORECASE)
+# Spoon measures of these are parts of an ounce. Matcha or cinnamon is priced per spoon.
+_TSP_RE = re.compile(r"^[\s0-9./]+(tsp|teaspoons?)\b", re.IGNORECASE)
+_TBSP_RE = re.compile(r"^[\s0-9./]+(tbsp|tablespoons?)\b", re.IGNORECASE)
+LIQUID_WORDS = {"syrup", "honey", "milk", "cream", "juice", "lemonade", "concentrate", "brew"}
+TSP_PER_OZ = 6
+TBSP_PER_OZ = 2
 ML_PER_OZ = 29.5735
 OZ_PER_CUP = 8
 _UNICODE_FRACTIONS = {"½": " 1/2", "¼": " 1/4", "¾": " 3/4", "⅓": " 1/3", "⅔": " 2/3"}
 
 
-def _parse_quantity(amount: str) -> float | None:
+def _parse_quantity(amount: str, ingredient: str = "") -> float | None:
     """Leading quantity of an amount. Millilitres become ounces, because liquid
-    prices are per ounce: "120 ml" of milk is about 4 units, not 120. Cups likewise."""
+    prices are per ounce: "120 ml" of milk is about 4 units, not 120. Cups likewise,
+    and so are spoonfuls when the ingredient is a liquid."""
+    if _LEAVES_RE.search(amount):
+        return None
     for symbol, fraction in _UNICODE_FRACTIONS.items():
         amount = amount.replace(symbol, fraction)
     mixed = _MIXED_NUMBER_RE.match(amount)
@@ -49,6 +53,11 @@ def _parse_quantity(amount: str) -> float | None:
         quantity /= ML_PER_OZ
     elif quantity is not None and _CUP_RE.match(amount):
         quantity *= OZ_PER_CUP
+    elif quantity is not None and set(core(ingredient)) & LIQUID_WORDS:
+        if _TSP_RE.match(amount):
+            quantity /= TSP_PER_OZ
+        elif _TBSP_RE.match(amount):
+            quantity /= TBSP_PER_OZ
     return quantity
 
 
@@ -93,7 +102,7 @@ def apply_computed_cost(drink: GeneratedDrink, available: list[AvailableIngredie
         if core(ratio.ingredient) in FREE_INGREDIENTS:
             continue
 
-        quantity = _parse_quantity(ratio.amount)
+        quantity = _parse_quantity(ratio.amount, ratio.ingredient)
         if quantity is None:
             return  # can't fully price this recipe — leave the LLM's estimate as-is
 
