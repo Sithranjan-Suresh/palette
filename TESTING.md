@@ -1,3 +1,7 @@
+# Test log
+
+Automated tests live in `backend/tests/`. The rest of this file is the manual log from the hackathon in June 2026, kept as it was. It used `llama-3.3-70b-versatile`, so its timings don't describe the current model.
+
 # Manual test log (local, against live Groq API)
 
 - Baseline menu loads: OK.
