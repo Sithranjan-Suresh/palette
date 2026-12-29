@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus, Coffee, Shuffle, Zap } from "lucide-react";
+import { Plus, Coffee, Shuffle } from "lucide-react";
 import TagInput from "./TagInput";
 
 // Task 6: 7am single-drink demo scenario (exactly from demo_script.md)
@@ -151,6 +151,7 @@ export default function IngredientForm({
             <input
               type="number"
               step="0.01"
+              min="0"
               placeholder="$/unit"
               value={ing.cost}
               onChange={(e) => updateIngredient(idx, "cost", e.target.value)}

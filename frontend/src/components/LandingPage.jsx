@@ -241,7 +241,7 @@ export default function LandingPage({ onStart }) {
             <h2>
               Built on real math, <br /><span className="landing-h1-accent">not vibes.</span>
             </h2>
-            <p>Every number on screen is something you can verify by hand.</p>
+            <p>The gap search, the rule checks and the cost math are plain code you can check by hand.</p>
           </motion.div>
           <motion.div
             className="landing-stats-grid"
@@ -259,8 +259,8 @@ export default function LandingPage({ onStart }) {
               <div className="landing-stat-label">Deterministic gap math</div>
             </div>
             <div className="landing-stat">
-              <div className="landing-stat-value">&lt;2s</div>
-              <div className="landing-stat-label">Tweak regeneration</div>
+              <div className="landing-stat-value"><CountUp target={289} /></div>
+              <div className="landing-stat-label">Grid points searched per gap</div>
             </div>
           </motion.div>
         </div>

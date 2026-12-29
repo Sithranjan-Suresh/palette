@@ -12,17 +12,20 @@ import {
 
 const DRINK_COLORS = ["#ff7a1a", "#5ab8f0", "#ff6fa8", "#6bd66f", "#ffd23f", "#ff5a5a"];
 
-function makeGeneratedDot(color) {
-  return function GeneratedDot(props) {
-    const { cx, cy } = props;
-    if (cx == null || cy == null) return null;
-    return (
-      <g style={{ animation: "pop-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)" }}>
-        <circle cx={cx} cy={cy} r={14} fill={color} opacity={0.28} className="generated-halo" />
-        <circle cx={cx} cy={cy} r={7} fill={color} stroke="var(--neo-black)" strokeWidth={2} />
-      </g>
-    );
-  };
+function GeneratedDot({ cx, cy, color }) {
+  if (cx == null || cy == null) return null;
+  return (
+    // Without the origin, the dot grows from the chart's corner and looks misplaced.
+    <g
+      style={{
+        animation: "pop-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)",
+        transformOrigin: `${cx}px ${cy}px`,
+      }}
+    >
+      <circle cx={cx} cy={cy} r={14} fill={color} opacity={0.28} className="generated-halo" />
+      <circle cx={cx} cy={cy} r={7} fill={color} stroke="var(--neo-black)" strokeWidth={2} />
+    </g>
+  );
 }
 
 function BaselineDot(props) {
@@ -174,7 +177,7 @@ export default function FlavorChart({
               key={d.name + i}
               name={d.name}
               data={[{ name: d.name, sweetness: d.flavor.sweetness, body: d.flavor.body }]}
-              shape={makeGeneratedDot(DRINK_COLORS[i % DRINK_COLORS.length])}
+              shape={<GeneratedDot color={DRINK_COLORS[i % DRINK_COLORS.length]} />}
             />
           ))}
         </ScatterChart>

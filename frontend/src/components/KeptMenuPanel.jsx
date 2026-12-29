@@ -13,7 +13,7 @@ export default function KeptMenuPanel({ keptMenu, onRemove }) {
     >
       <p className="panel-eyebrow">
         <Flame size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: 4 }} />
-        Your menu — streak {keptMenu.length}
+        Your menu — {keptMenu.length}
       </p>
       <p className="panel-note">
         Kept drinks count as real menu coverage in every future gap computation —

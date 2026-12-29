@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 export default function TagInput({ label, placeholder, tags, onChange, tone = "accent" }) {
   const [draft, setDraft] = useState("");
+  const inputId = useId();
 
   function commitDraft() {
     const value = draft.trim();
-    if (value && !tags.includes(value)) {
+    if (value && !tags.some((tag) => tag.toLowerCase() === value.toLowerCase())) {
       onChange([...tags, value]);
     }
     setDraft("");
@@ -25,8 +26,9 @@ export default function TagInput({ label, placeholder, tags, onChange, tone = "a
   }
 
   return (
-    <label className="field-label">
-      {label}
+    // Not one big <label>: clicking anywhere in it would press the first tag's × button.
+    <div className="field-label">
+      <label htmlFor={inputId}>{label}</label>
       <div className={`tag-input tag-input--${tone}`}>
         {tags.map((tag, idx) => (
           <span className="tag-chip" key={tag}>
@@ -41,6 +43,7 @@ export default function TagInput({ label, placeholder, tags, onChange, tone = "a
           </span>
         ))}
         <input
+          id={inputId}
           type="text"
           value={draft}
           placeholder={tags.length === 0 ? placeholder : ""}
@@ -50,6 +53,6 @@ export default function TagInput({ label, placeholder, tags, onChange, tone = "a
           onBlur={commitDraft}
         />
       </div>
-    </label>
+    </div>
   );
 }
