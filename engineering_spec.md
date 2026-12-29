@@ -9,7 +9,7 @@
 [Backend API - FastAPI]
    |  (builds structured prompt w/ flavor-space schema + constraints)
    v
-[LLM API - Anthropic Claude, structured JSON output]
+[LLM API - Groq, openai/gpt-oss-120b, JSON mode]
    |  (returns: drink name, flavor coords, ratios, steps, tasting note, cost est.)
    v
 [Backend API] -- validates/repairs JSON --> [React SPA]
@@ -92,10 +92,10 @@ Auth strategy: none needed for the demo; LLM API key is held server-side as an e
 **POST /api/menu-refresh** *(added post-implementation — "seasonal menu refresh" from full_context.md's Future Expansion, pulled forward)*
 - Body: `GenerationRequest` fields plus `count: int` (2-6, default 4).
 - Response: `{ items: [{ drink, gap_target }], failed_count: int }`.
-- Server computes `count` gap targets via greedy farthest-point sampling (`compute_multi_gap_targets`) — each chosen target is folded into the point set before searching for the next, so the batch spreads across the flavor space instead of clustering on the single best gap. Drinks are generated sequentially; each prompt includes every drink already proposed earlier in the same batch under a hard diversity constraint (ingredient sets may share at most one item), so the proposed menu is a genuinely different set of drinks rather than near-duplicates at different chart coordinates. If an individual item fails validation twice, it's skipped and counted in `failed_count` rather than failing the whole batch.
+- Server computes `count` gap targets via greedy farthest-point sampling (`compute_multi_gap_targets`) — each chosen target is folded into the point set before searching for the next, so the batch spreads across the flavor space instead of clustering on the single best gap. Drinks are generated in parallel. `app/batch.py` then finds repeats in plain code, and each repeat is regenerated once with the rest of the batch in its prompt. If an individual item fails validation twice, it's skipped and counted in `failed_count` rather than failing the whole batch.
 
 **Closed-loop constraint verification** *(added post-implementation, app/validation.py)*
-- A second, architecturally distinct check from the gap/cost computations: after every generation, `check_constraint_compliance` deterministically verifies — in plain Python, not via another LLM call asking the model to grade itself — whether the recipe actually avoids every out-of-stock ingredient and actually uses at least one must-use ingredient. On violation, the model gets one corrective retry naming the specific code-detected problem(s). If a violation survives the retry (e.g. a genuinely contradictory constraint set), the drink is still returned — never a blank/broken result — but with `constraint_warnings` populated so the UI can show an honest warning instead of silently serving a non-compliant recipe.
+- A second, architecturally distinct check from the gap/cost computations: after every generation, `check_constraint_compliance` deterministically verifies — in plain Python, not via another LLM call asking the model to grade itself — whether the recipe avoids every out-of-stock ingredient, uses at least one must-use ingredient, stays on the available list, respects "no dairy"/"vegan", and lands in the computed target window. On violation, the model gets one corrective retry naming the specific code-detected problem(s). If a violation survives the retry (e.g. a genuinely contradictory constraint set), the drink is still returned — never a blank/broken result — but with `constraint_warnings` populated so the UI can show an honest warning instead of silently serving a non-compliant recipe.
 
 **Deterministic cost computation with a bundled reference dataset** *(added post-implementation, app/costing.py + app/ingredient_prices.py)*
 - Closes a P1 requirement from product_spec.md ("cost estimate calculation from entered ingredient prices") that was specified but never implemented — the LLM's own `estimated_cost` guess was always served as-is. Now: each ratio's quantity is parsed and multiplied by that ingredient's price — the user's entered `cost_per_unit` if given, falling back to a bundled static reference price table (`app/ingredient_prices.py`, real offline café-supply pricing, not LLM-invented) if not. A live third-party pricing API was deliberately not used here — it would be a demo-day network reliability risk for marginal benefit over a bundled dataset. `cost_source` is only set to `"computed"` when every ingredient in the recipe was priceable this way; otherwise the LLM's estimate is kept and labeled `"estimated"`. `priced_with_reference_data` distinguishes "your real prices" from "bundled reference data" so the UI never overclaims.
@@ -123,7 +123,7 @@ Auth strategy: none needed for the demo; LLM API key is held server-side as an e
 
 ## Backend Architecture
 
-**Service structure:** single FastAPI service, two route handlers (`/baseline-menu`, `/generate`), one prompt-construction module, one validation module.
+**Service structure:** single FastAPI service, four route handlers (`/baseline-menu`, `/gap-target`, `/generate`, `/menu-refresh`), with separate modules for prompts, validation, gap search, costing and batch comparison.
 
 **Key algorithm (prompt construction):**
 1. Serialize baseline menu + constraints into the prompt.
@@ -131,13 +131,13 @@ Auth strategy: none needed for the demo; LLM API key is held server-side as an e
 3. Instruct the model to identify the most under-served region of flavor-space given the constraint (e.g., "no dairy, must use brown sugar syrup, currently no iced item above 6 body") and invent a drink that fills it.
 4. Force strict JSON-only output matching the GeneratedDrink schema; no markdown fences, no commentary.
 
-**LLM integration point:** single call per generate/tweak action via the standard Anthropic Messages API; structured-output instruction embedded directly in the prompt (system or user message) since this is a single-shot generation, not a multi-turn agent — keep this simple deliberately, since reliability matters more than sophistication for a live demo.
+**LLM integration point:** one Groq chat-completion call per generate/tweak action, plus one retry if a check fails; structured-output instruction embedded directly in the prompt (system or user message) since this is a single-shot generation, not a multi-turn agent — keep this simple deliberately, since reliability matters more than sophistication for a live demo.
 
 **Validation module:** parse JSON, check required fields and numeric ranges (0–10) exist; on failure, retry once with a corrective instruction; on second failure, return a typed error object the frontend renders as a graceful "couldn't generate, try again" state rather than a blank screen or stack trace.
 
 ## External Integrations
 
-- Anthropic API (Claude) for generation — the only external dependency. No sponsor APIs required per the hackathon's open format.
+- Groq API for generation — the only external dependency. `GROQ_MODEL` overrides the model. No sponsor APIs required per the hackathon's open format.
 - No inventory/POS integration in scope for the demo (explicitly deferred to Future Expansion in full_context.md).
 
 ## Deployment Strategy
