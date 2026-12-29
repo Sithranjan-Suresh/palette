@@ -20,6 +20,7 @@ from app.validation import (
     check_temperature,
     check_tweak,
     generate_validated_drink,
+    tidy,
 )
 
 
@@ -338,3 +339,25 @@ def test_a_big_kept_menu_keeps_the_prompt_small(client, model):
     prompts = model(recipe(["espresso"], sweetness=9, body=9), recipe(["espresso"]))
     client.post("/api/generate", json={**TWO_INGREDIENTS, "extra_menu": [kept] * 100})
     assert len(prompts[0]) < 8000
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Smooth \u2014 with a cinnamon finish.", "Smooth, with a cinnamon finish."),
+        ("Bright\u2014tart", "Bright, tart"),
+        ("2\u20133 oz", "2-3 oz"),
+        ("Sweet -- then smoky", "Sweet, then smoky"),
+        ("Finish strong \u2014", "Finish strong"),
+        ("sweet\u2011balanced half-and-half", "sweet-balanced half-and-half"),
+    ],
+)
+def test_tidy(text, expected):
+    assert tidy(text) == expected
+
+
+def test_generated_text_has_no_long_dashes(model):
+    reply = recipe(["espresso"], steps=["Pour \u2014 then stir"])
+    model({**reply, "name": "Velvet \u2014 Ember", "tasting_note": "Warm \u2013 smooth."})
+    made = generate_validated_drink("s", "u").model_dump_json()
+    assert "\u2014" not in made and "\u2013" not in made

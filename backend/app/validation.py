@@ -32,12 +32,11 @@ NON_VEGAN_WORDS = {"honey", "egg", "gelatin"}
 
 
 class GenerationFailedError(Exception):
-    """Raised when the LLM fails to produce valid, well-formed JSON after one retry."""
+    """Raised when neither try gave a usable recipe."""
 
 
 class _SoftValidationError(ValueError):
-    """Internal: JSON parsed and matched the schema, but failed a check
-    (bad units / unit mismatch) that should trigger a corrective retry."""
+    """The reply was valid JSON, but an amount has no real unit."""
 
 
 def _check_units(drink: GeneratedDrink) -> list[str]:
@@ -87,7 +86,7 @@ def check_constraint_compliance(
     must_use: list[str],
     available: list[str] | None = None,
 ) -> list[str]:
-    """Deterministic (no LLM) check of the recipe's ingredients and steps.
+    """Checks the recipe's ingredients and steps against the user's lists.
 
     Matching is on whole words, so "ice" does not match "juice" and "lemons"
     does match "lemon". When the recipe is vaguer than the rule ("milk" when
@@ -181,9 +180,22 @@ def check_flavor_target(drink: GeneratedDrink, target: GapTarget | None) -> list
     return violations
 
 
+def tidy(text: str) -> str:
+    """Models love long dashes and odd hyphens. Swap them for plain punctuation."""
+    text = re.sub(r"[\u2010\u2011]", "-", text)
+    text = re.sub(r"(?<=\d)\s*[\u2012-\u2015]\s*(?=\d)", "-", text)  # number ranges
+    text = re.sub(r"\s*(?:[\u2012-\u2015]|\s--\s)\s*", ", ", text)
+    return re.sub(r"^, |,\s*$", "", re.sub(r",\s*([,.;:!?])", r"\1", text)).strip()
+
+
 def _parse(raw: str) -> GeneratedDrink:
     data = json.loads(raw)
     drink = GeneratedDrink.model_validate(data)
+    drink.name = tidy(drink.name)
+    drink.tasting_note = tidy(drink.tasting_note)
+    drink.steps = [tidy(step) for step in drink.steps]
+    for ratio in drink.ratios:
+        ratio.ingredient, ratio.amount = tidy(ratio.ingredient), tidy(ratio.amount)
     unit_issues = _check_units(drink)
     if unit_issues:
         raise _SoftValidationError("; ".join(unit_issues))

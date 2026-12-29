@@ -33,16 +33,12 @@ class GeneratedDrink(BaseModel):
     steps: list[str] = Field(min_length=1)
     tasting_note: str
     estimated_cost: float
-    # Everything below is set server-side after generation, never by the LLM.
-    # "computed" only when every ratio ingredient had a known real-world price
-    # (see app/costing.py).
+    # The server sets everything below. The model's values are overwritten.
+    # "computed" means every ingredient had a price (see app/costing.py).
     cost_source: Literal["computed", "estimated"] = "estimated"
-    # True when at least one ingredient's price came from the bundled
-    # reference price table rather than a price the user actually entered.
+    # True if any of those prices came from the reference table.
     priced_with_reference_data: bool = False
-    # Populated by app/validation.py's deterministic constraint checker
-    # (not the LLM) when the recipe still violates out-of-stock/must-use
-    # constraints after one corrective retry. Empty when fully compliant.
+    # Rules the recipe still breaks after its retry (see app/validation.py).
     constraint_warnings: list[str] = Field(default_factory=list)
 
 
@@ -58,9 +54,7 @@ class GenerationRequest(BaseModel):
     style_constraint: Optional[ShortText] = None
     tweak: Optional[ShortText] = None
     previous_drink: Optional[GeneratedDrink] = None
-    # Drinks the user has kept from earlier in this session — folded into the
-    # baseline menu for gap computation and prompt context, so the menu the
-    # system reasons about actually grows instead of resetting every call.
+    # Drinks the user kept. They count as part of the menu when finding the gap.
     extra_menu: list[MenuItem] = Field(default_factory=list, max_length=100)
 
 

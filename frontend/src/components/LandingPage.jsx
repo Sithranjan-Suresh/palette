@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { motion, useScroll, useTransform, useSpring } from "framer-motion";
 import { ArrowRight, Coffee, Calculator, Shuffle, Sparkles, IceCreamCone, Lightbulb, ChevronDown } from "lucide-react";
 
-/* ── Scroll parallax setup ── */
+/* Scroll parallax */
 function useParallax(scrollYProgress, output) {
   const raw = useTransform(scrollYProgress, [0, 1], output);
   return useSpring(raw, { stiffness: 80, damping: 20, restDelta: 0.001 });
 }
 
-/* ── Counting stat number ── */
+/* A number that counts up when it scrolls into view */
 function CountUp({ target, suffix = "" }) {
   const [count, setCount] = useState(0);
   const ref = useRef(null);
@@ -39,7 +39,6 @@ function CountUp({ target, suffix = "" }) {
   return <span ref={ref}>{count}{suffix}</span>;
 }
 
-/* ── Hero container for useScroll ── */
 const FEATURES = [
   {
     color: "blue",
@@ -82,7 +81,7 @@ export default function LandingPage({ onStart }) {
   return (
     <div className="landing" ref={containerRef}>
 
-      {/* ── Hero ── */}
+      {/* Hero */}
       <section className="landing-hero">
         {/* Parallax background dot grid drift */}
         <motion.div className="landing-hero-bg" style={{ y: heroBgY }} aria-hidden />
@@ -113,7 +112,7 @@ export default function LandingPage({ onStart }) {
           <Coffee size={36} />
         </motion.div>
 
-        {/* Content layers — each at a different parallax depth */}
+        {/* Each layer scrolls at its own speed */}
         <div className="landing-hero-content">
           <motion.div
             className="header-eyebrow landing-badge"
@@ -185,14 +184,14 @@ export default function LandingPage({ onStart }) {
         </div>
       </section>
 
-      {/* ── Marquee strip ── */}
+      {/* Marquee strip */}
       <div className="landing-marquee" aria-hidden>
         <div className="landing-marquee-track">
           <span>{MARQUEE_TEXT.repeat(4)}</span>
         </div>
       </div>
 
-      {/* ── Feature cards — staggered entrance with initial rotation ── */}
+      {/* Feature cards */}
       <section className="landing-features">
         {FEATURES.map((f, i) => (
           <motion.div
@@ -217,7 +216,7 @@ export default function LandingPage({ onStart }) {
         ))}
       </section>
 
-      {/* ── Stats box — parallax inner glow + counting numbers ── */}
+      {/* Stats box */}
       <motion.section
         className="landing-stats"
         initial={{ opacity: 0, y: 40 }}
@@ -266,7 +265,7 @@ export default function LandingPage({ onStart }) {
         </div>
       </motion.section>
 
-      {/* ── Footer CTA ── */}
+      {/* Footer button */}
       <motion.div
         className="landing-footer-cta"
         initial={{ opacity: 0, y: 20 }}

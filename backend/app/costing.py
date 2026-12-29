@@ -14,10 +14,7 @@ from app.ingredient_prices import REFERENCE_PRICES
 from app.models import AvailableIngredient, GeneratedDrink
 from app.text import FREE_INGREDIENTS, core, same_ingredient
 
-# Fraction alternative MUST come first: regex alternation takes the first
-# branch that matches at all (not the longest overall match), so against
-# "1/4 tsp" a decimal-first pattern would match just "1" and silently drop
-# the "/4", undercounting the quantity.
+# Fractions have to come first. Otherwise "1/4 tsp" matches as 1.
 _QUANTITY_RE = re.compile(r"^\s*([0-9]+\s*/\s*[0-9]+|[0-9]+(?:\.[0-9]+)?)")
 _MIXED_NUMBER_RE = re.compile(r"^\s*([0-9]+)\s+([0-9]+\s*/\s*[0-9]+)")
 _ML_RE = re.compile(r"^[\s0-9./]+(ml|milliliters?)\b", re.IGNORECASE)
@@ -92,8 +89,7 @@ def _best_price(ingredient_name: str, prices: list[tuple[str, float]]) -> float 
 
 
 def apply_computed_cost(drink: GeneratedDrink, available: list[AvailableIngredient]) -> None:
-    """Mutates drink.estimated_cost / drink.cost_source / drink.priced_with_reference_data
-    in place when every ratio ingredient is priceable (user price or reference fallback)."""
+    """Replaces the drink's estimated cost in place if every ingredient has a price."""
     total = 0.0
     user_prices = [(i.name, i.cost_per_unit) for i in available if i.cost_per_unit is not None]
     used_reference = False
@@ -104,7 +100,7 @@ def apply_computed_cost(drink: GeneratedDrink, available: list[AvailableIngredie
 
         quantity = _parse_quantity(ratio.amount, ratio.ingredient)
         if quantity is None:
-            return  # can't fully price this recipe — leave the LLM's estimate as-is
+            return  # keep the model's estimate
 
         price = _best_price(ratio.ingredient, user_prices)
         if price is None:
@@ -113,14 +109,12 @@ def apply_computed_cost(drink: GeneratedDrink, available: list[AvailableIngredie
                 used_reference = True
 
         if price is None:
-            return  # no price from any source — leave the LLM's estimate as-is
+            return  # keep the model's estimate
 
         total += quantity * price
 
-    # Sanity floor: a computed total below $0.50 almost always means the
-    # recipe has implausibly tiny quantities or effectively no real ingredients
-    # (e.g., 1 dash cinnamon + 1 oz water). In that case the LLM's own estimate
-    # is more credible than our arithmetic — keep it and label honestly.
+    # Under $0.50 the amounts are too small to be a real drink (a dash of cinnamon
+    # in water, say), so the model's estimate is the better number.
     if total < 0.50:
         return
 
